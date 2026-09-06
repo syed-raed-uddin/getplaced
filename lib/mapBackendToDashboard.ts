@@ -68,18 +68,26 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
     let currentModuleTitle = 'Getting Started';
     let doneTasks = 0;
     let totalTasks = 0;
+    let completedModules = 0;
+    const totalModules = phases.length;
     const todayTasksList: TaskItem[] = [];
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     phases.forEach((phase: any) => {
       let hasCurrentDayTask = false;
+      const phaseTasks: any[] = phase.tasks || [];
+      let phaseDoneTasks = 0;
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (phase.tasks || []).forEach((task: any) => {
+      phaseTasks.forEach((task: any) => {
         totalTasks++;
         const isDone =
           task.progress?.status === 'done' ||
           task.progress?.status === 'completed';
-        if (isDone) doneTasks++;
+        if (isDone) {
+          doneTasks++;
+          phaseDoneTasks++;
+        }
         if (task.day_number === currentDay) {
           hasCurrentDayTask = true;
           todayTasksList.push({
@@ -93,6 +101,9 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
           });
         }
       });
+      if (phaseTasks.length > 0 && phaseDoneTasks === phaseTasks.length) {
+        completedModules++;
+      }
       if (hasCurrentDayTask) currentModuleTitle = phase.title;
     });
 
@@ -108,15 +119,19 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
       merged.todayTasks = todayTasksList;
     }
 
-    // ── 4. XP — calculated from completed tasks ───────────────────────────
-    const earnedXP = doneTasks * XP_PER_TASK;
-    const totalDays = backendData.skill?.total_days || 60;
+    // ── 4. XP — authoritative total from backend xp_ledger ─────────────────
+    const authoritativeXP =
+      typeof backendData.total_xp === 'number'
+        ? backendData.total_xp
+        : typeof backendData.xp?.total_xp === 'number'
+        ? backendData.xp.total_xp
+        : doneTasks * XP_PER_TASK;
 
-    // Level = every 10 completed tasks = 1 level, minimum level 1
-    const level = Math.max(1, Math.floor(doneTasks / 10) + 1);
-    // XP needed for next level
-    const currentLevelBase = (level - 1) * 10 * XP_PER_TASK;
-    const nextLevelXP = level * 10 * XP_PER_TASK;
+    const earnedXP = authoritativeXP;
+
+    // Level progression derived from authoritative XP
+    const level = Math.max(1, Math.floor(earnedXP / 500) + 1);
+    const nextLevelXP = level * 500;
 
     merged.xp = {
       current: earnedXP,
@@ -189,9 +204,26 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
           : 'Locked',
     }));
 
-    // ── 9. Projects from recommended_projects ────────────────────────────
+    // ── 9. Projects from student_projects / recommended_projects ──────────
+    const studentProjects = backendData.student_projects || [];
     const recommendedProjects = backendData.recommended_projects || [];
-    if (recommendedProjects.length > 0) {
+
+    const activeSp =
+      studentProjects.find((sp: any) =>
+        ['STARTED', 'IN_PROGRESS', 'VERIFYING', 'VERIFIED', 'DEFENSE_ACTIVE'].includes(sp.status)
+      ) || studentProjects[0];
+
+    if (activeSp) {
+      const matchedRec = recommendedProjects.find((p: any) => p.id === activeSp.project_id);
+      const title = activeSp.projects?.title || matchedRec?.title || 'Active Project';
+      merged.currentProject = {
+        name: title,
+        progress: typeof activeSp.progress === 'number' ? activeSp.progress : 0,
+        currentMilestone: activeSp.status || matchedRec?.description?.substring(0, 60) || 'In Progress',
+        remainingTasks: activeSp.projects?.estimated_hours || matchedRec?.estimated_hours || 10,
+        estimatedCompletion: 'Based on your pace',
+      };
+    } else if (recommendedProjects.length > 0) {
       const p = recommendedProjects[0];
       merged.currentProject = {
         name: p.title,
@@ -219,7 +251,7 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
           : 'Start your streak today!'
       }`;
 
-    // ── 11. Placement Tracker — reset to real zeros (no backend data yet) ─
+    // ── 11. Placement Tracker — deprecated legacy placeholder ───────────
     merged.placementTracker = {
       applicationsSent: 0,
       repliesReceived: 0,
@@ -231,8 +263,38 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
         'Focus on completing your roadmap first before applying to companies.',
     };
 
-    // Suppress xp calculation variable warning
-    void currentLevelBase;
+    // ── 12. Student Progress Summary — authoritative real database data ───
+    const modulesPercentage =
+      totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;
+    const totalStartedProjects = studentProjects.length;
+    const completedProjectsCount = studentProjects.filter(
+      (sp: any) => sp.status === 'COMPLETED'
+    ).length;
+
+    merged.studentProgress = {
+      overallScore: progressPercent,
+      roadmap: {
+        completedTasks: doneTasks,
+        totalTasks,
+        percentage: progressPercent,
+        currentModule: currentModuleTitle,
+      },
+      projects: {
+        completedCount: completedProjectsCount,
+        totalStarted: totalStartedProjects,
+        activeTitle: activeSp ? (activeSp.projects?.title || 'Active Project') : null,
+        activeProgress: activeSp && typeof activeSp.progress === 'number' ? activeSp.progress : 0,
+      },
+      modules: {
+        completed: completedModules,
+        total: totalModules,
+        percentage: modulesPercentage,
+      },
+      xp: {
+        total: earnedXP,
+        level,
+      },
+    };
 
   } catch (err) {
     console.error('Error mapping backend data:', err);

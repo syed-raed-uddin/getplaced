@@ -4,7 +4,7 @@ import TodaysMission from '@/components/dashboard/TodaysMission';
 import RoadmapCard from '@/components/dashboard/RoadmapCard';
 import ProjectCard from '@/components/dashboard/ProjectCard';
 import CareerBreakdown from '@/components/dashboard/CareerBreakdown';
-import PlacementTracker from '@/components/dashboard/PlacementTracker';
+import StudentProgressCard from '@/components/dashboard/StudentProgressCard';
 import AIMentorPreview from '@/components/dashboard/AIMentorPreview';
 import QuickActions from '@/components/dashboard/QuickActions';
 import StreakXPCard from '@/components/dashboard/StreakXPCard';
@@ -37,7 +37,7 @@ export default function DashboardPage() {
         <div className="space-y-6">
           <CareerBreakdown />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <PlacementTracker />
+            <StudentProgressCard />
             <AIMentorPreview />
           </div>
         </div>

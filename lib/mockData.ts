@@ -96,6 +96,31 @@ export interface NotificationInfo {
   unreadCount: number;
 }
 
+export interface StudentProgressSummary {
+  overallScore: number;
+  roadmap: {
+    completedTasks: number;
+    totalTasks: number;
+    percentage: number;
+    currentModule: string | null;
+  };
+  projects: {
+    completedCount: number;
+    totalStarted: number;
+    activeTitle: string | null;
+    activeProgress: number;
+  };
+  modules: {
+    completed: number;
+    total: number;
+    percentage: number;
+  };
+  xp: {
+    total: number;
+    level: number;
+  };
+}
+
 export interface DashboardData {
   user: UserInfo;
   careerReadiness: CareerReadinessInfo;
@@ -107,6 +132,7 @@ export interface DashboardData {
   placementJourney: JourneyStage[];
   quickActions: QuickAction[];
   placementTracker: PlacementTrackerInfo;
+  studentProgress: StudentProgressSummary;
   streak: StreakInfo;
   xp: XPInfo;
   notifications: NotificationInfo;
@@ -164,6 +190,30 @@ export const dashboardData: DashboardData = {
     responseRate: 35,
     daysSinceLastApplication: 2,
     aiRecommendation: "High response rate! Send 3 more applications to top tier product companies this week.",
+  },
+  studentProgress: {
+    overallScore: 0,
+    roadmap: {
+      completedTasks: 0,
+      totalTasks: 0,
+      percentage: 0,
+      currentModule: null,
+    },
+    projects: {
+      completedCount: 0,
+      totalStarted: 0,
+      activeTitle: null,
+      activeProgress: 0,
+    },
+    modules: {
+      completed: 0,
+      total: 0,
+      percentage: 0,
+    },
+    xp: {
+      total: 0,
+      level: 1,
+    },
   },
   streak: {
     current: 14,
