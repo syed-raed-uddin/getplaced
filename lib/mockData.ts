@@ -121,6 +121,47 @@ export interface StudentProgressSummary {
   };
 }
 
+export interface HistoryDataPoint {
+  date: string;
+  displayDate: string;
+  value: number;
+  cumulativeValue: number;
+  percentage?: number;
+  label?: string;
+}
+
+export interface ProgressAnalyticsData {
+  roadmapProgress: {
+    points: HistoryDataPoint[];
+    totalTasks: number;
+    currentCompleted: number;
+    currentPercentage: number;
+  };
+  dailyActivity: {
+    points: HistoryDataPoint[];
+    totalActiveDays: number;
+    maxTasksInDay: number;
+  };
+  streakData: {
+    currentStreak: number;
+    longestStreak: number;
+    totalActiveDays: number;
+    activeDates: string[];
+    last7Days: Array<{ date: string; dayName: string; isActive: boolean }>;
+  };
+  projectProgress: {
+    hasProjectData: boolean;
+    points: HistoryDataPoint[];
+    totalCompletedTasks: number;
+    projectsSummary: Array<{ id: string; title: string; progress: number; status: string }>;
+  };
+  xpGrowth: {
+    hasXPData: boolean;
+    points: HistoryDataPoint[];
+    totalXP: number;
+  };
+}
+
 export interface DashboardData {
   user: UserInfo;
   careerReadiness: CareerReadinessInfo;
@@ -133,6 +174,7 @@ export interface DashboardData {
   quickActions: QuickAction[];
   placementTracker: PlacementTrackerInfo;
   studentProgress: StudentProgressSummary;
+  progressAnalytics?: ProgressAnalyticsData;
   streak: StreakInfo;
   xp: XPInfo;
   notifications: NotificationInfo;
@@ -213,6 +255,37 @@ export const dashboardData: DashboardData = {
     xp: {
       total: 0,
       level: 1,
+    },
+  },
+  progressAnalytics: {
+    roadmapProgress: {
+      points: [],
+      totalTasks: 0,
+      currentCompleted: 0,
+      currentPercentage: 0,
+    },
+    dailyActivity: {
+      points: [],
+      totalActiveDays: 0,
+      maxTasksInDay: 0,
+    },
+    streakData: {
+      currentStreak: 0,
+      longestStreak: 0,
+      totalActiveDays: 0,
+      activeDates: [],
+      last7Days: [],
+    },
+    projectProgress: {
+      hasProjectData: false,
+      points: [],
+      totalCompletedTasks: 0,
+      projectsSummary: [],
+    },
+    xpGrowth: {
+      hasXPData: false,
+      points: [],
+      totalXP: 0,
     },
   },
   streak: {

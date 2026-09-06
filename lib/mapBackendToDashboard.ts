@@ -1,4 +1,4 @@
-import { dashboardData as fallbackData, DashboardData, TaskItem } from '@/lib/mockData';
+import { dashboardData as fallbackData, DashboardData, TaskItem, HistoryDataPoint } from '@/lib/mockData';
 
 // XP per completed task
 const XP_PER_TASK = 100;
@@ -293,6 +293,220 @@ export function mapBackendToDashboard(backendData: any): DashboardData {
       xp: {
         total: earnedXP,
         level,
+      },
+    };
+
+    // ── 13. Progress Analytics Time Series (Phase 34) ──────────────────────
+    const rawProgressHistory = backendData.progress_history || {};
+    const roadmapTasksRaw: Array<{ task_id: string; completed_at: string }> = [
+      ...(rawProgressHistory.roadmap_tasks || []),
+    ];
+
+    // Fallback: If progress_history is empty, check phase tasks for completed_at
+    if (roadmapTasksRaw.length === 0) {
+      phases.forEach((phase: any) => {
+        (phase.tasks || []).forEach((task: any) => {
+          if (
+            (task.progress?.status === 'done' || task.progress?.status === 'completed') &&
+            task.progress?.completed_at
+          ) {
+            roadmapTasksRaw.push({
+              task_id: String(task.id),
+              completed_at: task.progress.completed_at,
+            });
+          }
+        });
+      });
+    }
+
+    // Helper to format ISO date "YYYY-MM-DD" to human readable "Jul 9"
+    const formatDisplayDate = (isoDateStr: string): string => {
+      const parts = isoDateStr.split('-');
+      if (parts.length < 3) return isoDateStr;
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return `${months[m - 1] || ''} ${d}`;
+    };
+
+    // 1. Group roadmap tasks by UTC calendar day (YYYY-MM-DD)
+    const roadmapDayMap = new Map<string, number>();
+    roadmapTasksRaw.forEach((item) => {
+      if (item.completed_at) {
+        const dateKey = String(item.completed_at).slice(0, 10);
+        roadmapDayMap.set(dateKey, (roadmapDayMap.get(dateKey) || 0) + 1);
+      }
+    });
+
+    const uniqueRoadmapDates = Array.from(roadmapDayMap.keys()).sort();
+    let cumulativeTasks = 0;
+    const roadmapPoints: HistoryDataPoint[] = [];
+
+    uniqueRoadmapDates.forEach((dStr) => {
+      const count = roadmapDayMap.get(dStr) || 0;
+      cumulativeTasks += count;
+      const pct = totalTasks > 0 ? Math.round((cumulativeTasks / totalTasks) * 100) : 0;
+      roadmapPoints.push({
+        date: dStr,
+        displayDate: formatDisplayDate(dStr),
+        value: count,
+        cumulativeValue: cumulativeTasks,
+        percentage: pct,
+        label: `${cumulativeTasks} of ${totalTasks} tasks (${pct}%)`,
+      });
+    });
+
+    // 2. Daily Activity points
+    const activityPoints: HistoryDataPoint[] = uniqueRoadmapDates.map((dStr) => {
+      const count = roadmapDayMap.get(dStr) || 0;
+      return {
+        date: dStr,
+        displayDate: formatDisplayDate(dStr),
+        value: count,
+        cumulativeValue: count,
+        label: `${count} ${count === 1 ? 'task' : 'tasks'} completed`,
+      };
+    });
+
+    const maxTasksInDay = activityPoints.reduce(
+      (max, p) => Math.max(max, p.value),
+      0
+    );
+
+    // 3. Streak & Activity Days
+    let longestStreak = streakValue;
+    let currentCalcStreak = 0;
+    for (let i = 0; i < uniqueRoadmapDates.length; i++) {
+      if (i === 0) {
+        currentCalcStreak = 1;
+      } else {
+        const prev = new Date(uniqueRoadmapDates[i - 1] + 'T00:00:00Z').getTime();
+        const curr = new Date(uniqueRoadmapDates[i] + 'T00:00:00Z').getTime();
+        const diffDays = Math.round((curr - prev) / (1000 * 60 * 60 * 24));
+        if (diffDays === 1) {
+          currentCalcStreak++;
+        } else {
+          currentCalcStreak = 1;
+        }
+      }
+      if (currentCalcStreak > longestStreak) {
+        longestStreak = currentCalcStreak;
+      }
+    }
+
+    // Last 7 days grid ending today (UTC)
+    const nowUTC = new Date();
+    const last7Days: Array<{ date: string; dayName: string; isActive: boolean }> = [];
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.UTC(nowUTC.getUTCFullYear(), nowUTC.getUTCMonth(), nowUTC.getUTCDate() - i));
+      const iso = d.toISOString().slice(0, 10);
+      const dayName = dayNames[d.getUTCDay()];
+      const isActive = roadmapDayMap.has(iso);
+      last7Days.push({ date: iso, dayName, isActive });
+    }
+
+    // 4. Project tasks timeline
+    const projectTasksRaw: Array<{
+      id: string;
+      student_project_id: string;
+      task_id: string;
+      completed_at: string;
+    }> = rawProgressHistory.project_tasks || [];
+
+    const projectDayMap = new Map<string, number>();
+    projectTasksRaw.forEach((pt) => {
+      if (pt.completed_at) {
+        const dKey = String(pt.completed_at).slice(0, 10);
+        projectDayMap.set(dKey, (projectDayMap.get(dKey) || 0) + 1);
+      }
+    });
+    const uniqueProjectDates = Array.from(projectDayMap.keys()).sort();
+    let cumulativeProjectTasks = 0;
+    const projectPoints: HistoryDataPoint[] = [];
+    uniqueProjectDates.forEach((dStr) => {
+      const count = projectDayMap.get(dStr) || 0;
+      cumulativeProjectTasks += count;
+      projectPoints.push({
+        date: dStr,
+        displayDate: formatDisplayDate(dStr),
+        value: count,
+        cumulativeValue: cumulativeProjectTasks,
+        label: `${cumulativeProjectTasks} project ${
+          cumulativeProjectTasks === 1 ? 'task' : 'tasks'
+        } completed`,
+      });
+    });
+
+    const projectsSummary = studentProjects.map((sp: any) => ({
+      id: String(sp.id),
+      title: sp.projects?.title || 'Project',
+      progress: typeof sp.progress === 'number' ? sp.progress : 0,
+      status: sp.status || 'STARTED',
+    }));
+
+    // 5. XP timeline
+    const xpEventsRaw: Array<{
+      id: string;
+      activity_type: string;
+      xp_amount: number;
+      created_at: string;
+    }> = rawProgressHistory.xp_events || [];
+
+    const xpDayMap = new Map<string, number>();
+    xpEventsRaw.forEach((evt) => {
+      if (evt.created_at) {
+        const dKey = String(evt.created_at).slice(0, 10);
+        xpDayMap.set(dKey, (xpDayMap.get(dKey) || 0) + (evt.xp_amount || 0));
+      }
+    });
+    const uniqueXPDates = Array.from(xpDayMap.keys()).sort();
+    let cumulativeXP = 0;
+    const xpPoints: HistoryDataPoint[] = [];
+    uniqueXPDates.forEach((dStr) => {
+      const amt = xpDayMap.get(dStr) || 0;
+      cumulativeXP += amt;
+      xpPoints.push({
+        date: dStr,
+        displayDate: formatDisplayDate(dStr),
+        value: amt,
+        cumulativeValue: cumulativeXP,
+        label: `+${amt} XP (Total: ${cumulativeXP} XP)`,
+      });
+    });
+
+    merged.progressAnalytics = {
+      roadmapProgress: {
+        points: roadmapPoints,
+        totalTasks,
+        currentCompleted: doneTasks,
+        currentPercentage: progressPercent,
+      },
+      dailyActivity: {
+        points: activityPoints,
+        totalActiveDays: uniqueRoadmapDates.length,
+        maxTasksInDay,
+      },
+      streakData: {
+        currentStreak: streakValue,
+        longestStreak: Math.max(longestStreak, streakValue),
+        totalActiveDays: uniqueRoadmapDates.length,
+        activeDates: uniqueRoadmapDates,
+        last7Days,
+      },
+      projectProgress: {
+        hasProjectData: projectPoints.length > 0,
+        points: projectPoints,
+        totalCompletedTasks: cumulativeProjectTasks,
+        projectsSummary,
+      },
+      xpGrowth: {
+        hasXPData: xpPoints.length > 0,
+        points: xpPoints,
+        totalXP: earnedXP,
       },
     };
 
