@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
   Circle,
-  Lock,
   ChevronDown,
   ChevronUp,
   Zap,
@@ -121,6 +120,9 @@ export default function ProjectMilestoneStepper({
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
   const [completingMilestoneId, setCompletingMilestoneId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [taskErrors, setTaskErrors] = useState<Record<string, string>>({});
+  const [taskSuccess, setTaskSuccess] = useState<Record<string, boolean>>({});
+  const [milestoneError, setMilestoneError] = useState<Record<string, string>>({});
   const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
 
   // If navigated from Blueprint to a specific task, expand its milestone and task
@@ -208,17 +210,25 @@ export default function ProjectMilestoneStepper({
   };
 
   const handleCompleteTask = async (taskId: string, currentStatus?: string) => {
-    if (currentStatus === 'completed') return;
+    if (currentStatus === 'completed' || taskSuccess[taskId]) return;
     setUpdatingTaskId(taskId);
     setActionError(null);
+    setTaskErrors((prev) => {
+      const next = { ...prev };
+      delete next[taskId];
+      return next;
+    });
     try {
       await apiClient(`/api/student/projects/${studentProjectId}/tasks/${taskId}/complete`, {
         method: 'POST',
         body: JSON.stringify({})
       });
+      setTaskSuccess((prev) => ({ ...prev, [taskId]: true }));
       onStateUpdated();
     } catch (err: any) {
-      setActionError(err.message || 'Failed to complete task on server');
+      const errMsg = err.message || 'Failed to complete task on server';
+      setActionError(errMsg);
+      setTaskErrors((prev) => ({ ...prev, [taskId]: errMsg }));
     } finally {
       setUpdatingTaskId(null);
     }
@@ -227,6 +237,11 @@ export default function ProjectMilestoneStepper({
   const handleCompleteMilestone = async (milestoneId: string) => {
     setCompletingMilestoneId(milestoneId);
     setActionError(null);
+    setMilestoneError((prev) => {
+      const next = { ...prev };
+      delete next[milestoneId];
+      return next;
+    });
     try {
       await apiClient(`/api/student/projects/${studentProjectId}/milestones/${milestoneId}/complete`, {
         method: 'POST',
@@ -234,7 +249,9 @@ export default function ProjectMilestoneStepper({
       });
       onStateUpdated();
     } catch (err: any) {
-      setActionError(err.message || 'Failed to complete milestone on server');
+      const errMsg = err.message || 'Failed to complete milestone on server';
+      setActionError(errMsg);
+      setMilestoneError((prev) => ({ ...prev, [milestoneId]: errMsg }));
     } finally {
       setCompletingMilestoneId(null);
     }
@@ -259,14 +276,11 @@ export default function ProjectMilestoneStepper({
 
       {milestones.map((m, mIdx) => {
         const isCompleted = m.student_status === 'completed';
-        // Milestone 1 (mIdx === 0) is accessible by default for new/pending projects.
-        // Milestone i (mIdx > 0) is accessible only if previous milestone is completed.
-        const prevMilestoneCompleted = mIdx === 0 || milestones[mIdx - 1]?.student_status === 'completed';
-        const isInProgress = m.student_status === 'in_progress' || (prevMilestoneCompleted && !isCompleted);
-        const isLocked = !prevMilestoneCompleted;
-        const isExpanded = !isLocked && !!expandedMilestones[m.id];
+        // In Phase 32: All milestones and tasks are accessible immediately in any order.
+        const isInProgress = !isCompleted;
+        const isExpanded = !!expandedMilestones[m.id];
         const taskList = m.tasks || [];
-        const completedTasksCount = taskList.filter((t) => t.student_status === 'completed').length;
+        const completedTasksCount = taskList.filter((t) => t.student_status === 'completed' || taskSuccess[t.id]).length;
         const allTasksDone = taskList.length > 0 && completedTasksCount === taskList.length;
 
         return (
@@ -282,10 +296,8 @@ export default function ProjectMilestoneStepper({
           >
             {/* Milestone Header */}
             <div
-              onClick={() => !isLocked && toggleMilestone(m.id)}
-              className={`p-5 md:p-6 flex items-center justify-between gap-4 select-none ${
-                isLocked ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-white/[0.02]'
-              }`}
+              onClick={() => toggleMilestone(m.id)}
+              className="p-5 md:p-6 flex items-center justify-between gap-4 select-none cursor-pointer hover:bg-white/[0.02]"
             >
               <div className="flex items-center gap-4 flex-1">
                 <div
@@ -299,8 +311,6 @@ export default function ProjectMilestoneStepper({
                 >
                   {isCompleted ? (
                     <CheckCircle2 className="w-6 h-6" />
-                  ) : isLocked ? (
-                    <Lock className="w-5 h-5" />
                   ) : (
                     m.display_order
                   )}
@@ -332,37 +342,31 @@ export default function ProjectMilestoneStepper({
                 <span className="text-xs text-white/40 hidden md:flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" /> ~{m.estimated_hours}h
                 </span>
-                {!isLocked && (
-                  <div className="text-white/40 p-1">
-                    {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-                  </div>
-                )}
+                <div className="text-white/40 p-1">
+                  {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </div>
               </div>
             </div>
 
             {/* Expanded Milestone Workspace */}
-            {isExpanded && !isLocked && (
+            {isExpanded && (
               <div className="p-5 md:p-6 pt-0 border-t border-white/5 space-y-5">
                 {/* Task Stepper List */}
                 <div className="space-y-4 pt-4">
                   {taskList.map((task, tIdx) => {
-                    const isTaskCompleted = task.student_status === 'completed';
+                    const isTaskCompleted = task.student_status === 'completed' || !!taskSuccess[task.id];
                     const isTaskUpdating = updatingTaskId === task.id;
                     const isTaskExpanded = expandedTaskId === task.id;
 
-                    // Sequential task access: Task 1 (tIdx === 0) is accessible if milestone is unlocked.
-                    // Task tIdx (tIdx > 0) is locked until previous task tIdx - 1 is completed.
-                    const prevTaskCompleted = tIdx === 0 || taskList[tIdx - 1]?.student_status === 'completed';
-                    const isTaskLocked = isLocked || (!isTaskCompleted && !prevTaskCompleted);
+                    // In Phase 32: Unrestricted task access. All tasks accessible immediately in any order.
+                    const isTaskLocked = false;
 
                     // Derive Task State
                     const taskState = isTaskCompleted
                       ? 'COMPLETED'
                       : isTaskUpdating
                       ? 'UPDATING'
-                      : !isTaskLocked
-                      ? 'IN_PROGRESS'
-                      : 'LOCKED';
+                      : 'IN_PROGRESS';
 
                     // Parse how_to steps
                     const rawSteps = task.how_to_guide || [];
@@ -402,40 +406,32 @@ export default function ProjectMilestoneStepper({
                             ? 'bg-emerald-500/[0.03] border-emerald-500/20'
                             : isTaskExpanded
                             ? 'bg-black/50 border-[#FF7A00]/50 shadow-lg shadow-[#FF7A00]/5'
-                            : isTaskLocked
-                            ? 'bg-black/20 border-white/5 opacity-55'
                             : 'bg-black/30 border-white/10 hover:border-white/20'
                         }`}
                       >
                         {/* Task Compact Row Header */}
                         <div
-                          onClick={() => !isTaskLocked && toggleTask(task.id)}
-                          className={`p-4 sm:p-5 flex items-start sm:items-center justify-between gap-3 select-none transition-colors ${
-                            isTaskLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:bg-white/[0.02]'
-                          }`}
+                          onClick={() => toggleTask(task.id)}
+                          className="p-4 sm:p-5 flex items-start sm:items-center justify-between gap-3 select-none transition-colors cursor-pointer hover:bg-white/[0.02]"
                         >
                           <div className="flex items-start sm:items-center gap-3.5 flex-1">
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (!isTaskLocked) handleCompleteTask(task.id, task.student_status);
+                                handleCompleteTask(task.id, task.student_status);
                               }}
-                              disabled={isTaskCompleted || isTaskUpdating || isTaskLocked}
+                              disabled={isTaskCompleted || isTaskUpdating}
                               className="mt-0.5 sm:mt-0 shrink-0 text-white/30 hover:text-white transition-all disabled:opacity-80"
                               title={
                                 isTaskCompleted
                                   ? 'Task completed'
-                                  : isTaskLocked
-                                  ? `Complete Task ${tIdx} first to unlock`
-                                  : 'Click to complete task'
+                                  : 'Click to mark task complete'
                               }
                             >
                               {isTaskUpdating ? (
                                 <Loader2 className="w-5 h-5 animate-spin text-[#FF7A00]" />
                               ) : isTaskCompleted ? (
                                 <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                              ) : isTaskLocked ? (
-                                <Lock className="w-4 h-4 text-white/30" />
                               ) : (
                                 <Circle className="w-5 h-5 text-white/30 hover:text-[#FF7A00]" />
                               )}
@@ -446,22 +442,16 @@ export default function ProjectMilestoneStepper({
                                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#FF7A00]">
                                   Task {task.sequence || tIdx + 1}
                                 </span>
-                                {isTaskCompleted ? (
+                                {isTaskCompleted && (
                                   <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
                                     Verified Complete
                                   </span>
-                                ) : isTaskLocked ? (
-                                  <span className="px-2 py-0.2 rounded-full text-[10px] font-medium bg-white/5 text-white/40 border border-white/10 flex items-center gap-1">
-                                    <Lock className="w-2.5 h-2.5" /> Locked (Prerequisite required)
-                                  </span>
-                                ) : null}
+                                )}
                               </div>
                               <h4
                                 className={`text-sm sm:text-base font-bold leading-tight ${
                                   isTaskCompleted
                                     ? 'text-white/70 line-through'
-                                    : isTaskLocked
-                                    ? 'text-white/50'
                                     : 'text-white'
                                 }`}
                               >
@@ -474,11 +464,9 @@ export default function ProjectMilestoneStepper({
                             <span className="text-xs text-white/40 hidden sm:flex items-center gap-1 font-mono">
                               <Clock className="w-3 h-3" /> ~{task.estimated_minutes || 30}m
                             </span>
-                            {!isTaskLocked && (
-                              <div className="text-white/40 p-1">
-                                {isTaskExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                              </div>
-                            )}
+                            <div className="text-white/40 p-1">
+                              {isTaskExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                            </div>
                           </div>
                         </div>
 
@@ -730,28 +718,37 @@ export default function ProjectMilestoneStepper({
                                   : 'Completed coding and verified all criteria?'}
                               </span>
 
-                              <button
-                                onClick={() => handleCompleteTask(task.id, task.student_status)}
-                                disabled={isTaskCompleted || isTaskUpdating}
-                                className={`px-6 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 ${
-                                  isTaskCompleted
-                                    ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 cursor-default'
-                                    : 'bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white shadow-lg shadow-[#FF7A00]/20'
-                                }`}
-                              >
-                                {isTaskUpdating ? (
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                ) : isTaskCompleted ? (
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                                ) : (
-                                  <Check className="w-4 h-4" />
+                              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                                {taskErrors[task.id] && (
+                                  <span className="text-xs text-red-400 flex items-center gap-1 font-medium bg-red-500/10 border border-red-500/20 px-3 py-1.5 rounded-xl">
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    {taskErrors[task.id]}
+                                  </span>
                                 )}
-                                {isTaskCompleted
-                                  ? 'Task Completed'
-                                  : isTaskUpdating
-                                  ? 'Completing...'
-                                  : 'Mark Task Complete'}
-                              </button>
+
+                                <button
+                                  onClick={() => handleCompleteTask(task.id, task.student_status)}
+                                  disabled={isTaskCompleted || isTaskUpdating}
+                                  className={`px-6 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 ${
+                                    isTaskCompleted
+                                      ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 cursor-default'
+                                      : 'bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white shadow-lg shadow-[#FF7A00]/20'
+                                  }`}
+                                >
+                                  {isTaskUpdating ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : isTaskCompleted ? (
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                                  ) : (
+                                    <Check className="w-4 h-4" />
+                                  )}
+                                  {isTaskCompleted
+                                    ? 'Task Completed'
+                                    : isTaskUpdating
+                                    ? 'Completing...'
+                                    : 'Mark Task Complete'}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -769,18 +766,27 @@ export default function ProjectMilestoneStepper({
                         : `Complete all ${taskList.length} tasks to unlock milestone reward.`}
                     </div>
 
-                    <button
-                      onClick={() => handleCompleteMilestone(m.id)}
-                      disabled={!allTasksDone || completingMilestoneId === m.id}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#FF7A00]/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {completingMilestoneId === m.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4" />
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                      {milestoneError[m.id] && (
+                        <span className="text-xs text-red-400 flex items-center gap-1 font-medium bg-red-500/10 border border-red-500/20 px-3 py-1.5 rounded-xl">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          {milestoneError[m.id]}
+                        </span>
                       )}
-                      Complete Milestone &amp; Claim +{m.xp_reward || 150} XP
-                    </button>
+
+                      <button
+                        onClick={() => handleCompleteMilestone(m.id)}
+                        disabled={!allTasksDone || completingMilestoneId === m.id}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white font-bold text-xs sm:text-sm shadow-lg shadow-[#FF7A00]/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {completingMilestoneId === m.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" />
+                        )}
+                        Complete Milestone &amp; Claim +{m.xp_reward || 150} XP
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

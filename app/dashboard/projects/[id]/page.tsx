@@ -65,8 +65,8 @@ export default function ProjectWorkspacePage() {
   const [isDefenseOpen, setIsDefenseOpen] = useState(false);
   const [isEvidenceDrawerOpen, setIsEvidenceDrawerOpen] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent: boolean = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       // 1. Try fetching student project execution state directly
@@ -92,7 +92,7 @@ export default function ProjectWorkspacePage() {
             setHasSetInitialTab(true);
           }
 
-          setLoading(false);
+          if (!silent) setLoading(false);
           return;
         }
       } catch (e) {
@@ -127,9 +127,9 @@ export default function ProjectWorkspacePage() {
     } catch (err: any) {
       setError(err.message || 'Failed to load project workspace');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [projectIdOrSpId]);
+  }, [projectIdOrSpId, hasSetInitialTab]);
 
   useEffect(() => {
     loadData();
@@ -587,7 +587,7 @@ export default function ProjectWorkspacePage() {
               : activeTab === 'setup'
               ? 'Scaffold environment & toolchain'
               : activeTab === 'milestones'
-              ? 'Execute tasks sequentially'
+              ? 'Execute engineering tasks & milestones'
               : activeTab === 'testing'
               ? 'Systematic QA test scenarios'
               : activeTab === 'debugging'
@@ -619,7 +619,7 @@ export default function ProjectWorkspacePage() {
             <ProjectMilestoneStepper
               studentProjectId={studentProject?.id}
               milestones={milestones}
-              onStateUpdated={loadData}
+              onStateUpdated={() => loadData(true)}
               onSelectConcept={(concept) => {
                 setActiveConceptFilter(concept);
                 setActiveTab('learning');
