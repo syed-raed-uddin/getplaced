@@ -15,6 +15,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+import { ServiceWorkerRegister } from "@/components/providers/ServiceWorkerRegister";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -23,6 +25,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className={`${inter.className} bg-[#0A0A0A] text-white antialiased min-h-screen`}>
+        <ServiceWorkerRegister />
         {children}
       </body>
     </html>

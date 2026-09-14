@@ -1,10 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Search, Bell, Menu, X, LayoutDashboard, Map, FolderGit2, Bot, Settings, Code2, ChevronDown, Bug, ShieldAlert, Swords, Trophy, Target, Activity, Sparkles } from 'lucide-react';
+import { Search, Bell, Menu, X, LayoutDashboard, Map, FolderGit2, Bot, Settings, Code2, ChevronDown, Bug, ShieldAlert, Swords, Trophy, Target, Activity, Sparkles, Briefcase, Check, Clock, AlertCircle, Loader2 } from 'lucide-react';
 import { useDashboard } from '@/components/dashboard/DashboardProvider';
+import { apiClient } from '@/lib/api';
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 const NAV_LINKS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -15,11 +27,12 @@ const NAV_LINKS = [
 ];
 
 const MORE_LINKS = [
+  { href: '/dashboard/opportunities', label: 'Opportunities', icon: Briefcase },
+  { href: '/dashboard/career', label: 'Career X-Ray', icon: Target },
+  { href: '/dashboard/readiness', label: 'Readiness', icon: Activity },
   { href: '/dashboard/bug-hunter', label: 'Bug Hunter', icon: Bug },
   { href: '/dashboard/battles', label: 'Battles', icon: Swords },
   { href: '/dashboard/leaderboard', label: 'Leaderboard', icon: Trophy },
-  { href: '/dashboard/career', label: 'Career X-Ray', icon: Target },
-  { href: '/dashboard/readiness', label: 'Readiness', icon: Activity },
   { href: '/dashboard/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -30,6 +43,87 @@ export const Navbar: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMore, setShowMore] = useState(false);
+
+  // Web Push states
+  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [loadingSub, setLoadingSub] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const [testScheduling, setTestScheduling] = useState(false);
+  const [testScheduledTime, setTestScheduledTime] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator) {
+      if (Notification.permission === 'granted') {
+        navigator.serviceWorker.ready.then((reg) => {
+          reg.pushManager.getSubscription().then((sub) => {
+            if (sub) {
+              setIsSubscribed(true);
+            }
+          });
+        }).catch(() => {});
+      }
+    }
+  }, []);
+
+  async function handleEnablePush() {
+    setLoadingSub(true);
+    setSubError(null);
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+        setSubError('Push notifications are not supported by your browser.');
+        setLoadingSub(false);
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setSubError('Notifications blocked. Please allow notifications in site settings.');
+        setLoadingSub(false);
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const keyData = await apiClient<{ publicKey?: string }>('/push/vapid-key');
+      if (!keyData?.publicKey) {
+        setSubError('Push server key unavailable.');
+        setLoadingSub(false);
+        return;
+      }
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
+      await apiClient('/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ subscription: sub.toJSON() }),
+      });
+      setIsSubscribed(true);
+    } catch (err: any) {
+      console.error('Failed to subscribe:', err);
+      setSubError(err?.message || 'Failed to subscribe to push notifications.');
+    } finally {
+      setLoadingSub(false);
+    }
+  }
+
+  async function handleScheduleTest(seconds: number = 120) {
+    setTestScheduling(true);
+    setTestScheduledTime(null);
+    setSubError(null);
+    try {
+      const res = await apiClient<{ success: boolean; scheduled_at: string }>('/push/schedule-test', {
+        method: 'POST',
+        body: JSON.stringify({ delay_seconds: seconds }),
+      });
+      if (res?.success) {
+        const d = new Date(res.scheduled_at);
+        setTestScheduledTime(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      }
+    } catch (err: any) {
+      console.error('Failed to schedule test:', err);
+      setSubError(err?.message || 'Failed to schedule test.');
+    } finally {
+      setTestScheduling(false);
+    }
+  }
 
   const isActive = (link: typeof NAV_LINKS[0]) =>
     link.exact ? pathname === link.href : pathname.startsWith(link.href);
@@ -146,25 +240,84 @@ export const Navbar: React.FC = () => {
                   <div className="p-3 border-b border-white/10 mb-2">
                     <h3 className="text-sm font-bold text-white">Notifications</h3>
                   </div>
-                  <div className="px-2 py-4 text-center">
-                    <p className="text-xs text-white/60 mb-4">Stay updated on your placement journey.</p>
-                    <button
-                      onClick={() => {
-                        if ('Notification' in window) {
-                          Notification.requestPermission().then(permission => {
-                            if (permission === 'granted') {
-                              alert('Notifications enabled!');
-                            }
-                          });
-                        } else {
-                          alert('Your browser does not support notifications.');
-                        }
-                        setShowNotifications(false);
-                      }}
-                      className="w-full py-2 bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white text-xs font-semibold rounded-xl transition-all shadow-lg shadow-[#FF7A00]/20"
-                    >
-                      Enable Notifications
-                    </button>
+                  <div className="p-3 space-y-3">
+                    {subError && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs text-left">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{subError}</span>
+                      </div>
+                    )}
+
+                    {isSubscribed ? (
+                      <div className="space-y-3 text-left">
+                        <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                          </span>
+                          <span className="text-xs font-semibold">Push Notifications Active</span>
+                        </div>
+
+                        <p className="text-[11px] text-white/50 leading-relaxed">
+                          Daily Kiro mentors: <strong className="text-white/80">09:00 AM</strong> &amp; <strong className="text-white/80">08:00 PM IST</strong>. Delivered via OS notifications even when Placely is closed.
+                        </p>
+
+                        {testScheduledTime ? (
+                          <div className="p-2.5 rounded-xl bg-[#FF7A00]/10 border border-[#FF7A00]/30 text-xs text-white/90">
+                            <div className="flex items-center gap-1.5 font-bold text-[#FF7A00] mb-1">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Test Scheduled: {testScheduledTime}</span>
+                            </div>
+                            <p className="text-[11px] text-white/60">
+                              Close or minimize this tab. Your OS notification will fire at the scheduled time!
+                            </p>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleScheduleTest(120)}
+                            disabled={testScheduling}
+                            className="w-full py-2 px-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-2"
+                          >
+                            {testScheduling ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Scheduling...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Clock className="w-3.5 h-3.5 text-[#FF7A00]" />
+                                <span>Schedule 2-Min Test Notification</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-center space-y-3">
+                        <p className="text-xs text-white/60">
+                          Receive daily check-ins at 09:00 AM &amp; 08:00 PM IST directly on your device.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleEnablePush}
+                          disabled={loadingSub}
+                          className="w-full py-2 bg-[#FF7A00] hover:bg-[#FF7A00]/90 text-white text-xs font-semibold rounded-xl transition-all shadow-lg shadow-[#FF7A00]/20 flex items-center justify-center gap-2"
+                        >
+                          {loadingSub ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Enabling...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bell className="w-3.5 h-3.5" />
+                              <span>Enable Push Notifications</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
