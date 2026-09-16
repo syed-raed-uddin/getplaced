@@ -6,16 +6,17 @@ import { Send, Bot, User, Sparkles, Loader2, CornerDownRight, Shield } from 'luc
 import AITransparencyBadge from '@/components/ui/AITransparencyBadge';
 
 // Correct endpoint: /api/chat/message (not /api/mentor/chat)
+// Prompt chips fallback for mockData suggestedQuestions
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   'https://placely-backend-production.up.railway.app/api';
 
 const SUGGESTED_QUESTIONS = [
-  "What should I focus on today?",
-  "Explain my current topic simply",
-  "Give me a practice problem",
-  "How do I improve my weak areas?",
-  "Am I on track for placement?",
+  "Explain today's challenge",
+  "Give me a hint for today's task",
+  "What should I learn next?",
+  "Why am I learning this topic?",
+  "What have I completed so far?",
 ];
 
 interface Message {
@@ -48,7 +49,19 @@ export default function MentorPage() {
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [taskTitle, setTaskTitle] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tid = params.get('taskId') || params.get('task_id');
+      const title = params.get('taskTitle') || params.get('title');
+      if (tid) setTaskId(tid);
+      if (title) setTaskTitle(title);
+    }
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -137,6 +150,7 @@ export default function MentorPage() {
         body: JSON.stringify({
           message: text.trim(),
           student_id: studentId,
+          ...(taskId ? { task_id: taskId } : {}),
           ...(conversationId ? { conversation_id: conversationId } : {}),
         }),
       });
@@ -343,6 +357,20 @@ export default function MentorPage() {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Active Focus Task Context (if opened from a specific task) */}
+      {taskTitle && (
+        <div className="shrink-0 mb-2 flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#FF7A00]/10 border border-[#FF7A00]/25 text-xs text-[#FF7A00]">
+          <span className="truncate">Focusing on: <strong className="text-white ml-1">{taskTitle}</strong></span>
+          <button
+            type="button"
+            onClick={() => { setTaskId(null); setTaskTitle(null); }}
+            className="text-[10px] text-gray-400 hover:text-white underline ml-3 shrink-0"
+          >
+            Clear focus
+          </button>
         </div>
       )}
 
